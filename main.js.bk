@@ -1,0 +1,81 @@
+import Fastify from 'fastify';
+import FormBody from '@fastify/formbody';
+import Multipart from '@fastify/multipart';
+import axios from 'axios';
+import { decryptData } from './helpers.js';
+
+const app = Fastify({
+    maxParamLength: 1000
+});
+
+app.register(FormBody);
+app.register(Multipart);
+
+app.get('/api/v2/proxy', async (request, reply) => {
+    const { url, referer } = request.query;
+    const options = {
+        responseType: 'stream',
+        headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+        }
+    };
+    if (referer) {
+        options.headers = {
+            Referer: referer
+        };
+    }
+    const response = await axios.get(url, options);
+    const contentType = response.headers['content-type'] || 'application/octet-stream';
+    reply.header('content-type', contentType);
+    if (contentType.startsWith('image/')) {
+        reply.header('cache-control', 'public, max-age=3600');
+    }
+    return reply.send(response.data);
+});
+
+app.post('/api/v2/proxy', async (request, reply) => {
+    const { url } = request.query;
+    const formData = request.body;
+    const response = await axios.post(url, formData);
+    const contentType = response.headers['content-type'] || 'application/text';
+    reply.header('content-type', contentType);
+    return reply.send(response.data);
+});
+
+app.get('/storage/files/:hash.jpg', async (request, reply) => {
+    const hash = decryptData(request.params.hash);
+    const referer = decryptData(request.query.referer);
+    if (!hash) {
+        reply.status(404).send('Not found');
+        return;
+    }
+    const options = {
+        responseType: 'stream',
+        headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+        }
+    };
+    if (referer) {
+        options.headers = {
+            Referer: referer
+        };
+    }
+    const response = await axios.get(hash, options);
+    const contentType = response.headers['content-type'] || 'application/octet-stream';
+    reply.header('content-type', contentType);
+    if (contentType.startsWith('image/')) {
+        reply.header('cache-control', 'public, max-age=3600');
+    }
+    return reply.send(response.data);
+});
+
+app.setErrorHandler((err, request, reply) => {
+    console.log(err);
+    reply.status(500).send(err.message);
+});
+
+app.listen({ port: 80, host: '0.0.0.0' }, (err, address) => {
+    console.log(`Server is running on ${address}`);
+});
